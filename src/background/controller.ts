@@ -1,7 +1,8 @@
-import { linksStore } from '@/src/links/store';
+import { linksStore, windowFocusStore } from '@/src/links/store';
 import { linkTab, moveTab, pinChanges, pruneLinks, relink, tabForItem, unlinkTab, type Links } from '@/src/links/links';
 import type { Command } from '@/src/messages';
 import { finalTabIndex } from '@/src/model/drop';
+import { recordFocus, windowAt } from '@/src/model/dropOut';
 import { applyOp } from '@/src/model/ops';
 import { sidebarStore } from '@/src/model/store';
 import { newId } from '@/src/model/tree';
@@ -75,11 +76,11 @@ export class Controller {
     return this.run(() => this.links());
   }
 
-  handle(command: Command): Promise<void> {
+  handle(command: Command): Promise<unknown> {
     return this.run(() => this.execute(command));
   }
 
-  private async execute(command: Command) {
+  private async execute(command: Command): Promise<unknown> {
     switch (command.type) {
       case 'sidebar': {
         const state = applyOp(await sidebarStore.getValue(), command.op);
@@ -174,6 +175,8 @@ export class Controller {
       case 'split':
         await this.split(command.source, command.windowId);
         return;
+      case 'dropOut':
+        return this.dropOut(command);
       case 'openFavorite': {
         const itemId = (await sidebarStore.getValue()).favorites[command.position - 1];
         if (itemId) await this.execute({ type: 'activate', itemId, windowId: command.windowId });
@@ -193,9 +196,7 @@ export class Controller {
     let tabId = 'tabId' in source ? source.tabId : tabForItem(await this.links(), source.itemId, windowId);
     if (tabId === active.id) return; // already the current tab: nothing to split with
 
-    const unsplit = async (tab: Browser.tabs.Tab) => {
-      if (tab.splitViewId !== undefined && tab.splitViewId !== -1) await browser.tabs.unsplit(tab.splitViewId);
-    };
+    const unsplit = (tab: Browser.tabs.Tab) => this.unsplit(tab);
     await unsplit(active);
 
     if (tabId === undefined) {
@@ -217,6 +218,103 @@ export class Controller {
     await browser.tabs.move(tabId, { index: finalTabIndex((await browser.tabs.get(tabId)).index, current.index + 1) });
     await browser.tabs.createSplit([active.id, tabId]);
     await browser.tabs.update(tabId, { active: true });
+  }
+
+  private async unsplit(tab: Browser.tabs.Tab) {
+    if (tab.splitViewId !== undefined && tab.splitViewId !== -1) await browser.tabs.unsplit(tab.splitViewId);
+  }
+
+  /**
+   * Moves a tab dragged out of the panel to the Chrome window under `point`, as that window's last
+   * tab, or into a new window there. An item without a tab in the source window opens fresh at the
+   * destination; one that already has a tab in the target window just switches to it. Returns the
+   * new window's id, so the panel can open itself there.
+   */
+  private async dropOut({ source, windowId, point }: Extract<Command, { type: 'dropOut' }>): Promise<number | undefined> {
+    let links = await this.links();
+    let item: Item | undefined;
+    let tabId: number | undefined;
+    if ('itemId' in source) {
+      const node = (await sidebarStore.getValue()).nodes[source.itemId];
+      if (node?.kind !== 'item') throw new Error('Only items can be dragged out');
+      item = node;
+      tabId = tabForItem(links, item.id, windowId);
+    } else {
+      tabId = source.tabId;
+    }
+    const tab = tabId === undefined ? undefined : await browser.tabs.get(tabId).catch(() => undefined);
+    if (tabId !== undefined && !tab) {
+      if (!item) throw new Error('That tab is gone');
+      await this.updateLinks((l) => unlinkTab(l, tabId!)); // gone unnoticed: open the item fresh instead
+      links = await this.links();
+    }
+    const itemId = item?.id ?? (tab ? links[tab.id!]?.itemId : undefined);
+
+    const [from, windows, focusOrder] = await Promise.all([
+      browser.windows.get(windowId),
+      browser.windows.getAll(),
+      windowFocusStore.getValue(),
+    ]);
+    const target = windowAt(point, windows, focusOrder, { id: windowId, incognito: from.incognito });
+
+    // The tab leaves its split view and tab group; Chrome may drop its pinned state on the way.
+    const moved = async (tab: Browser.tabs.Tab, to: number) => {
+      if (tab.pinned) await browser.tabs.update(tab.id!, { pinned: true });
+      await this.updateLinks((l) => moveTab(l, tab.id!, to));
+    };
+
+    if (target !== undefined) {
+      const there = itemId === undefined ? undefined : tabForItem(links, itemId, target);
+      if (there !== undefined) {
+        await browser.tabs.update(there, { active: true });
+      } else if (tab) {
+        await this.unsplit(tab);
+        await browser.tabs.move(tab.id!, { windowId: target, index: -1 });
+        await moved(tab, target);
+        await browser.tabs.update(tab.id!, { active: true });
+      } else if (item) {
+        const created = await browser.tabs.create({ windowId: target, url: item.url, active: true });
+        if (created.id !== undefined) await this.updateLinks((l) => linkTab(l, created.id!, item!.id, target));
+      }
+      await browser.windows.update(target, { focused: true });
+      return undefined;
+    }
+
+    const bounds = {
+      left: Math.round(point.x),
+      top: Math.round(point.y),
+      width: from.width,
+      height: from.height,
+      focused: true,
+      incognito: from.incognito,
+    };
+    if (tab) {
+      // The window's only tab would just become an identical window.
+      if ((await browser.tabs.query({ windowId })).length <= 1) return undefined;
+      await this.unsplit(tab);
+      const { incognito: _, ...rest } = bounds; // a moved tab keeps its own profile
+      const created = await browser.windows.create({ tabId: tab.id, ...rest });
+      if (created?.id === undefined) return undefined;
+      await moved(tab, created.id);
+      return created.id;
+    }
+    if (!item) return undefined;
+    const created = await browser.windows.create({ url: item.url, ...bounds });
+    const newTab = created?.tabs?.[0];
+    if (created?.id !== undefined && newTab?.id !== undefined) {
+      await this.updateLinks((l) => linkTab(l, newTab.id!, item!.id, created.id!));
+    }
+    return created?.id;
+  }
+
+  /** Remembers focus order, so a drop over overlapping windows picks the one on top. */
+  onWindowFocused(windowId: number) {
+    if (windowId === browser.windows.WINDOW_ID_NONE) return Promise.resolve();
+    return this.run(async () => {
+      const order = await windowFocusStore.getValue();
+      const next = recordFocus(order, windowId);
+      if (next !== order) await windowFocusStore.setValue(next);
+    });
   }
 
   private async moveTabTo(tabId: number, insertAt: number) {

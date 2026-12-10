@@ -1,3 +1,4 @@
+import type { ScreenPoint } from './model/dropOut';
 import type { ContainerId, NodeId } from './model/types';
 import type { SidebarOp } from './model/ops';
 
@@ -21,20 +22,26 @@ export type Command =
   /** Show an item (or a plain tab) side by side with the window's current tab, using Chrome's split view. */
   | { type: 'split'; source: { itemId: NodeId } | { tabId: number }; windowId: number }
   /** Activate the Favorite at `position` (1-based). */
-  | { type: 'openFavorite'; position: number; windowId: number };
+  | { type: 'openFavorite'; position: number; windowId: number }
+  /**
+   * An item (or a plain tab) was dragged out of the panel and released at `point` on screen: move
+   * its tab to the Chrome window there, or into a new window. Replies with the new window's id.
+   */
+  | { type: 'dropOut'; source: { itemId: NodeId } | { tabId: number }; windowId: number; point: ScreenPoint };
 
-type Response = { ok: true } | { ok: false; error: string };
+type Response = { ok: true; value?: unknown } | { ok: false; error: string };
 
-export async function send(command: Command): Promise<void> {
+export async function send(command: Command): Promise<unknown> {
   const response: Response | undefined = await browser.runtime.sendMessage(command);
-  if (!response?.ok) throw new Error(response?.error ?? 'No response from background');
+  if (!response?.ok) throw new Error(response?.ok === false ? response.error : 'No response from background');
+  return response.value;
 }
 
 /** Wires a handler to runtime messages, reporting errors back to the sender. */
-export function onCommand(handler: (command: Command) => Promise<void>) {
+export function onCommand(handler: (command: Command) => Promise<unknown>) {
   browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     handler(message as Command).then(
-      () => sendResponse({ ok: true } satisfies Response),
+      (value) => sendResponse({ ok: true, value } satisfies Response),
       (e: unknown) => sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) } satisfies Response),
     );
     return true; // keeps the channel open for the async response

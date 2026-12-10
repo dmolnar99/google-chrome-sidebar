@@ -24,16 +24,16 @@ export function App() {
 
   if (!state || !win) return null;
 
+  const report = (e: Error) => {
+    console.error(e);
+    setError(e.message);
+    setTimeout(() => setError(undefined), 4000);
+  };
   const ctx: Ctx = {
     state,
     windowId: win.windowId,
     tabStateOf: (item) => tabState(item, links, win),
-    run: (command) =>
-      send(command).catch((e: Error) => {
-        console.error(e);
-        setError(e.message);
-        setTimeout(() => setError(undefined), 4000);
-      }),
+    run: (command) => send(command).catch(report),
     openMenu: (e, entries) => {
       e.preventDefault();
       e.stopPropagation();
@@ -61,6 +61,16 @@ export function App() {
           default:
             return ctx.run(action);
         }
+      }}
+      onDropOutside={(source, point) => {
+        const from = source.kind === 'tab' ? { tabId: source.tabId } : { itemId: source.id };
+        send({ type: 'dropOut', source: from, windowId: win.windowId, point })
+          .then((newWindowId) => {
+            // Opening the panel needs this drag's user gesture, so it has to happen here, not in
+            // the background. If Chrome refuses anyway, the window just opens without the sidebar.
+            if (typeof newWindowId === 'number') return browser.sidePanel.open({ windowId: newWindowId }).catch(() => {});
+          })
+          .catch(report);
       }}
       onExpand={(id) => ctx.run({ type: 'sidebar', op: { type: 'update', id, patch: { collapsed: false } } })}
       renderOverlay={(source) => <DragPreview ctx={ctx} source={source} tab={source.kind === 'tab' ? win.tabs.get(source.tabId) : undefined} />}

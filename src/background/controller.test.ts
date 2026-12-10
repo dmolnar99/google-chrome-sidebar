@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { linksStore } from '@/src/links/store';
 import { sidebarStore } from '@/src/model/store';
@@ -184,5 +184,132 @@ describe('Controller: Favorites as pinned tabs and shortcuts', () => {
     await controller.handle({ type: 'openFavorite', position: 1, windowId });
     expect(await fakeBrowser.tabs.query({ url: URL_A })).toHaveLength(1);
     await controller.handle({ type: 'openFavorite', position: 5, windowId });
+  });
+});
+
+describe('Controller: dragging out of the panel', () => {
+  const realCreateWindow = fakeBrowser.windows.create;
+  beforeEach(() => {
+    fakeBrowser.reset();
+    fakeBrowser.windows.create = realCreateWindow;
+  });
+
+  // Two side-by-side windows: the source at x 0–999, another at x 1000–1999.
+  const ON_SOURCE = { x: 500, y: 300 };
+  const ON_OTHER = { x: 1500, y: 300 };
+  const ON_DESKTOP = { x: 3000.4, y: 200.6 };
+
+  async function twoWindows() {
+    await sidebarStore.setValue(
+      addNode(addNode(emptyState(), { kind: 'item', id: 'a', title: 'A', url: URL_A }, 'pinned'), { kind: 'folder', id: 'F', title: 'F', childIds: [], collapsed: false }, 'pinned'),
+    );
+    const box = { type: 'normal' as const, state: 'normal' as const, top: 0, width: 1000, height: 800 };
+    const source = (await fakeBrowser.windows.create({ ...box, left: 0 }))!.id!;
+    const other = (await fakeBrowser.windows.create({ ...box, left: 1000 }))!.id!;
+    await fakeBrowser.tabs.create({ windowId: source, url: 'https://keep.test/' }); // so no drag takes the last tab
+    const controller = new Controller();
+    await controller.init();
+    await controller.onWindowFocused(other);
+    await controller.onWindowFocused(source);
+
+    // The fake browser can't move tabs between windows; these do what Chrome does.
+    fakeBrowser.tabs.move = (async (tabId: number, { windowId }: { windowId: number }) =>
+      fakeBrowser.tabs.update(tabId, { windowId } as never)) as never;
+    const create = realCreateWindow.bind(fakeBrowser.windows);
+    const created: Record<string, unknown>[] = [];
+    fakeBrowser.windows.create = (async (data: Record<string, unknown> & { tabId?: number; url?: string }) => {
+      created.push(data);
+      const win = (await create(data as never))!;
+      const tab =
+        data.tabId !== undefined
+          ? await fakeBrowser.tabs.update(data.tabId, { windowId: win.id, pinned: false } as never) // Chrome may unpin on the way
+          : await fakeBrowser.tabs.create({ windowId: win.id, url: data.url });
+      return { ...win, tabs: [tab] };
+    }) as never;
+    return { controller, source, other, created };
+  }
+
+  const tabOf = async (url: string) => (await fakeBrowser.tabs.query({ url }))[0]!;
+
+  it('moves an open item into a new window at the drop point, keeping its link and Favorite pin', async () => {
+    const { controller, source, created } = await twoWindows();
+    await controller.handle({ type: 'sidebar', op: { type: 'move', id: 'a', container: 'favorites' } });
+    await controller.handle({ type: 'activate', itemId: 'a', windowId: source });
+    const tab = await tabOf(URL_A);
+
+    const newWindow = await controller.handle({ type: 'dropOut', source: { itemId: 'a' }, windowId: source, point: ON_DESKTOP });
+
+    expect(newWindow).toBeTypeOf('number');
+    expect(created).toEqual([expect.objectContaining({ tabId: tab.id, left: 3000, top: 201, width: 1000, height: 800 })]);
+    const after = await fakeBrowser.tabs.get(tab.id!);
+    expect(after.windowId).toBe(newWindow);
+    expect(after.pinned).toBe(true);
+    expect(await links()).toEqual({ [tab.id!]: { itemId: 'a', windowId: newWindow } });
+    expect((await sidebarStore.getValue()).favorites).toEqual(['a']);
+  });
+
+  it('treats a drop on the source window’s own page as "new window"', async () => {
+    const { controller, source, created } = await twoWindows();
+    const tab = await fakeBrowser.tabs.create({ windowId: source, url: 'https://plain.test/' });
+    await controller.handle({ type: 'dropOut', source: { tabId: tab.id! }, windowId: source, point: ON_SOURCE });
+    expect(created).toHaveLength(1);
+  });
+
+  it("does nothing when the window's only tab would just become a new window", async () => {
+    const { controller, created } = await twoWindows();
+    const lone = (await realCreateWindow.bind(fakeBrowser.windows)({ left: 5000, top: 0, width: 10, height: 10 }))!.id!;
+    const tab = await fakeBrowser.tabs.create({ windowId: lone, url: 'https://lone.test/' });
+    expect(await controller.handle({ type: 'dropOut', source: { tabId: tab.id! }, windowId: lone, point: ON_DESKTOP })).toBeUndefined();
+    expect(created).toEqual([]);
+    expect((await fakeBrowser.tabs.get(tab.id!)).windowId).toBe(lone);
+  });
+
+  it('opens an item without a tab here in a new window, linked there', async () => {
+    const { controller, source, created } = await twoWindows();
+    const newWindow = await controller.handle({ type: 'dropOut', source: { itemId: 'a' }, windowId: source, point: ON_DESKTOP });
+    expect(created).toEqual([expect.objectContaining({ url: URL_A })]);
+    const tab = await tabOf(URL_A);
+    expect(await links()).toEqual({ [tab.id!]: { itemId: 'a', windowId: newWindow } });
+  });
+
+  it('moves a tab dropped on another window to the end there, active, and focuses that window', async () => {
+    const { controller, source, other, created } = await twoWindows();
+    await controller.handle({ type: 'activate', itemId: 'a', windowId: source });
+    const tab = await tabOf(URL_A);
+    const focus = vi.spyOn(fakeBrowser.windows, 'update');
+
+    expect(await controller.handle({ type: 'dropOut', source: { itemId: 'a' }, windowId: source, point: ON_OTHER })).toBeUndefined();
+
+    expect(created).toEqual([]);
+    const after = await fakeBrowser.tabs.get(tab.id!);
+    expect(after).toMatchObject({ windowId: other, active: true });
+    expect(await links()).toEqual({ [tab.id!]: { itemId: 'a', windowId: other } });
+    expect(focus).toHaveBeenCalledWith(other, { focused: true });
+  });
+
+  it('switches to the item’s existing tab in the target window instead of moving another one there', async () => {
+    const { controller, source, other } = await twoWindows();
+    await controller.handle({ type: 'activate', itemId: 'a', windowId: source });
+    await controller.handle({ type: 'activate', itemId: 'a', windowId: other });
+    const [here, there] = await fakeBrowser.tabs.query({ url: URL_A });
+    await fakeBrowser.tabs.update(here!.id!, { active: true });
+
+    await controller.handle({ type: 'dropOut', source: { itemId: 'a' }, windowId: source, point: ON_OTHER });
+
+    expect((await fakeBrowser.tabs.get(here!.id!)).windowId).toBe(source);
+    expect((await fakeBrowser.tabs.get(there!.id!)).active).toBe(true);
+  });
+
+  it('opens an item without a tab here as a new tab in the target window', async () => {
+    const { controller, source, other } = await twoWindows();
+    await controller.handle({ type: 'dropOut', source: { itemId: 'a' }, windowId: source, point: ON_OTHER });
+    const tab = await tabOf(URL_A);
+    expect(tab.windowId).toBe(other);
+    expect(await links()).toEqual({ [tab.id!]: { itemId: 'a', windowId: other } });
+  });
+
+  it('refuses to drag a folder out', async () => {
+    const { controller, source } = await twoWindows();
+    await expect(controller.handle({ type: 'dropOut', source: { itemId: 'F' }, windowId: source, point: ON_DESKTOP })).rejects.toThrow(/Only items/);
   });
 });
