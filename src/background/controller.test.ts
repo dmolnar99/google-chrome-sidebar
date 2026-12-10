@@ -231,7 +231,7 @@ describe('Controller: dragging out of the panel', () => {
 
   const tabOf = async (url: string) => (await fakeBrowser.tabs.query({ url }))[0]!;
 
-  it('moves an open item into a new window at the drop point, keeping its link and Favorite pin', async () => {
+  it('moves an open item into a new window, keeping its link and Favorite pin', async () => {
     const { controller, source, created } = await twoWindows();
     await controller.handle({ type: 'sidebar', op: { type: 'move', id: 'a', container: 'favorites' } });
     await controller.handle({ type: 'activate', itemId: 'a', windowId: source });
@@ -240,7 +240,7 @@ describe('Controller: dragging out of the panel', () => {
     const newWindow = await controller.handle({ type: 'dropOut', source: { itemId: 'a' }, windowId: source, point: ON_DESKTOP });
 
     expect(newWindow).toBeTypeOf('number');
-    expect(created).toEqual([expect.objectContaining({ tabId: tab.id, left: 3000, top: 201, width: 1000, height: 800 })]);
+    expect(created).toEqual([{ tabId: tab.id, focused: true }]); // no bounds: Chrome keeps it on-screen
     const after = await fakeBrowser.tabs.get(tab.id!);
     expect(after.windowId).toBe(newWindow);
     expect(after.pinned).toBe(true);
