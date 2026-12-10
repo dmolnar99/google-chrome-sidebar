@@ -10,8 +10,9 @@ import {
   type CollisionDetection,
   type DragMoveEvent,
 } from '@dnd-kit/core';
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { resolveDrop, targetForRow, zoneAt, type Destination, type DragSource, type DropAction, type Zone } from '@/src/model/drop';
+import type { ScreenPoint } from '@/src/model/dropOut';
 import { childList } from '@/src/model/tree';
 import type { NodeId, SidebarState } from '@/src/model/types';
 
@@ -46,6 +47,8 @@ export function SidebarDnd(props: {
   tabCount: number;
   tabIndex: (tabId: number) => number | undefined;
   onDrop: (action: DropAction) => void;
+  /** An item or tab was released outside the panel, at `point` on screen. */
+  onDropOutside: (source: DragSource, point: ScreenPoint) => void;
   onExpand: (folderId: NodeId) => void;
   renderOverlay: (source: DragSource) => ReactNode;
   children: ReactNode;
@@ -55,6 +58,31 @@ export function SidebarDnd(props: {
   const [source, setSource] = useState<DragSource>();
   const [drop, setDrop] = useState<Drop>();
   const expand = useRef<{ id: NodeId; timer: ReturnType<typeof setTimeout> }>(undefined);
+  // Chrome keeps sending the panel pointer events after the pointer leaves it, so a release
+  // outside is still seen here. dnd-kit only reports panel coordinates; track screen ones too.
+  const pointer = useRef<ScreenPoint & { outside: boolean }>(undefined);
+  const [outside, setOutside] = useState(false);
+  const follow = useRef((e: PointerEvent) => {
+    const out = e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth || e.clientY >= innerHeight;
+    pointer.current = { x: e.screenX, y: e.screenY, outside: out };
+    setOutside(out);
+  }).current;
+  const unfollow = () => {
+    removeEventListener('pointermove', follow, true);
+    removeEventListener('pointerup', follow, true);
+    pointer.current = undefined;
+    setOutside(false);
+  };
+  useEffect(
+    () => () => {
+      removeEventListener('pointermove', follow, true);
+      removeEventListener('pointerup', follow, true);
+    },
+    [follow],
+  );
+
+  /** Folders stay in the sidebar; items and tabs can leave it. */
+  const canLeave = (s: DragSource) => s.kind === 'tab' || state.nodes[s.id]?.kind === 'item';
 
   const stopExpand = () => {
     if (expand.current) clearTimeout(expand.current.timer);
@@ -110,6 +138,7 @@ export function SidebarDnd(props: {
 
   const reset = () => {
     stopExpand();
+    unfollow();
     setSource(undefined);
     setDrop(undefined);
   };
@@ -118,19 +147,30 @@ export function SidebarDnd(props: {
     <DndContext
       sensors={sensors}
       collisionDetection={collision}
-      onDragStart={(e) => setSource(e.active.data.current as DragSource)}
+      onDragStart={(e) => {
+        setSource(e.active.data.current as DragSource);
+        addEventListener('pointermove', follow, true);
+        addEventListener('pointerup', follow, true);
+      }}
       // onDragMove reports the previous pointer position's target; onDragOver fires once the
       // target catches up. Tracking both keeps the drop position in sync with the pointer.
       onDragMove={track}
       onDragOver={track}
-      onDragEnd={() => {
-        if (drop) props.onDrop(drop.action);
+      onDragEnd={(e) => {
+        const dragged = e.active.data.current as DragSource;
+        const p = pointer.current;
+        if (p?.outside) {
+          if (canLeave(dragged)) props.onDropOutside(dragged, { x: p.x, y: p.y });
+        } else if (drop) {
+          props.onDrop(drop.action);
+        }
         reset();
       }}
       onDragCancel={reset}
     >
-      <DndState.Provider value={{ drop, source }}>{props.children}</DndState.Provider>
-      <DragOverlay dropAnimation={null}>{source && props.renderOverlay(source)}</DragOverlay>
+      <DndState.Provider value={{ drop: outside ? undefined : drop, source }}>{props.children}</DndState.Provider>
+      <DragOverlay dropAnimation={null}>{source && !outside && props.renderOverlay(source)}</DragOverlay>
+      {source && outside && canLeave(source) && <p className="drop-out-hint">Release to open in another window</p>}
     </DndContext>
   );
 }

@@ -12,6 +12,7 @@ export default defineBackground(() => {
   browser.tabs.onRemoved.addListener((tabId) => controller.onTabRemoved(tabId));
   browser.tabs.onAttached.addListener((tabId, info) => controller.onTabAttached(tabId, info.newWindowId));
   browser.tabs.onReplaced.addListener((added, removed) => controller.onTabReplaced(added, removed));
+  browser.windows.onFocusChanged.addListener((windowId) => controller.onWindowFocused(windowId));
 
   browser.commands.onCommand.addListener((name, tab) => {
     if (name === 'toggle-sidebar') {
