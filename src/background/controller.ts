@@ -226,7 +226,7 @@ export class Controller {
 
   /**
    * Moves a tab dragged out of the panel to the Chrome window under `point`, as that window's last
-   * tab, or into a new window there. An item without a tab in the source window opens fresh at the
+   * tab, or into a new window. An item without a tab in the source window opens fresh at the
    * destination; one that already has a tab in the target window just switches to it. Returns the
    * new window's id, so the panel can open itself there.
    */
@@ -280,14 +280,9 @@ export class Controller {
       return undefined;
     }
 
-    const bounds = {
-      left: Math.round(point.x),
-      top: Math.round(point.y),
-      width: from.width,
-      height: from.height,
-      focused: true,
-      incognito: from.incognito,
-    };
+    // No position: Chrome places the window itself, always on-screen. Opening it at the drop point
+    // fails near a screen edge ("Bounds must be at least 50% within visible screen space").
+    const bounds = { focused: true, incognito: from.incognito };
     if (tab) {
       // The window's only tab would just become an identical window.
       if ((await browser.tabs.query({ windowId })).length <= 1) return undefined;
