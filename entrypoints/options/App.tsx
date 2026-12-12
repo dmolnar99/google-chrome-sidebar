@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { backupFileName, countSidebar, createBackup, parseBackup, type SidebarCounts } from '@/src/backup/backup';
 import { parseArcSidebar, type ArcImportResult } from '@/src/import/arc';
+import { convertBookmarks, type BookmarkImportReport } from '@/src/import/bookmarks';
 import { send } from '@/src/messages';
 import { sidebarStore } from '@/src/model/store';
 import type { SidebarState } from '@/src/model/types';
@@ -71,6 +72,67 @@ function FileButton({ label, onFile }: { label: string; onFile: (file: File) => 
 }
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+type BookmarksStatus =
+  | { step: 'idle' }
+  | { step: 'working' }
+  | { step: 'done'; report: BookmarkImportReport }
+  | { step: 'error'; message: string };
+
+const BOOKMARKS_ACCESS = { permissions: ['bookmarks' as const] };
+
+function BookmarksSection() {
+  const [status, setStatus] = useState<BookmarksStatus>({ step: 'idle' });
+
+  async function importBookmarks() {
+    setStatus({ step: 'working' });
+    try {
+      // Comes first: Chrome only shows its prompt in direct response to the click.
+      if (!(await browser.permissions.request(BOOKMARKS_ACCESS))) {
+        setStatus({ step: 'idle' });
+        return;
+      }
+      const { state, report } = convertBookmarks(await browser.bookmarks.getTree());
+      if (state.pinned.length > 0) await send({ type: 'sidebar', op: { type: 'append', state } });
+      setStatus({ step: 'done', report });
+    } catch (e) {
+      setStatus({ step: 'error', message: errorMessage(e) });
+    } finally {
+      // Access is only needed for the import itself. The import stands even if this fails.
+      browser.permissions.remove(BOOKMARKS_ACCESS).catch(console.error);
+    }
+  }
+
+  return (
+    <>
+      <h1>Import bookmarks</h1>
+      <p className="muted">
+        Copies all bookmarks from this browser into your sidebar, below what's already there. Your bookmarks stay as they
+        are. The browser asks for access first, and Sidebar gives it back once the import is done.
+      </p>
+      <button className="button" disabled={status.step === 'working'} onClick={importBookmarks}>
+        Import bookmarks
+      </button>
+      {status.step === 'done' && (
+        <section className="card">
+          <p>
+            {status.report.folders === 0
+              ? 'No bookmarks found.'
+              : `Added ${plural(status.report.items, 'bookmark')} and ${plural(status.report.folders, 'folder')}.`}
+            {status.report.scripts > 0 && <span className="muted"> {plural(status.report.scripts, 'script')} left out.</span>}
+          </p>
+        </section>
+      )}
+      {status.step === 'error' && (
+        <section className="card error">
+          <p>
+            <strong>Couldn't import your bookmarks.</strong> {status.message}
+          </p>
+        </section>
+      )}
+    </>
+  );
+}
 
 type BackupStatus =
   | { step: 'idle' }
@@ -199,6 +261,8 @@ export function App() {
 
   return (
     <main>
+      <BookmarksSection />
+      <hr />
       <h1>Import from Arc</h1>
       <p>
         Choose Arc's sidebar file. In the file picker, press <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> and

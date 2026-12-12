@@ -146,6 +146,7 @@ await options.setViewportSize({ width: 600, height: 560 });
 await options.goto(`chrome-extension://${id}/options.html`);
 await options.locator('input[type=file]').first().setInputFiles(path.resolve('e2e/fixtures/arc-sample.json'));
 await options.waitForSelector('.card');
+await options.getByRole('heading', { name: 'Import from Arc' }).evaluate((h) => scrollTo(0, h.getBoundingClientRect().top + scrollY - 48));
 const optionsShot = path.join(tmp, 'options.png');
 await options.screenshot({ path: optionsShot, scale: 'device' });
 

@@ -64,12 +64,17 @@ Out (for now): Spaces, Today auto-archive, Archive, Split View, Peek, Little Arc
 - Arc's format: flat `items` list linked by `parentID` / `childrenIds`; `spaceModels` hold each Space's `containerIDs`; `topAppsContainerIDs` hold Favorites.
 - A private backup lives in `fixtures/private/` (git-ignored). Committed test inputs are a small anonymised version of it.
 
+### Bookmark import
+- One click on the options page. `bookmarks` is an optional permission, requested on click and removed after the import, so nobody sees an extra warning at install or on update.
+- Adds all bookmarks to the end of Pinned and never replaces anything. Importing twice gives two copies.
+- Each top-level bookmark folder → one top-level folder; subfolders are kept, and all start collapsed. Empty top-level folders are skipped. `javascript:` bookmarks are left out and counted in the summary.
+
 ### Look
 - Arc-style: no borders, rounded rows, square Favorite tiles, light/dark following the system setting.
 
 ### Stack
 - TypeScript, WXT, React, dnd-kit, Vitest.
-- Permissions kept to a minimum: `sidePanel`, `tabs`, `tabGroups` (only if needed), `storage`, `favicon`. No code loaded from the internet.
+- Permissions kept to a minimum: `sidePanel`, `tabs`, `tabGroups` (only if needed), `storage`, `favicon`, plus `bookmarks` on request. No code loaded from the internet.
 
 ### Testing
 - Vitest unit tests cover the data model (move/nest/delete), the Arc import, and linking logic, with Chrome's APIs faked.

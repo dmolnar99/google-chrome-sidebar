@@ -1,6 +1,6 @@
 # Sidebar
 
-A Chrome extension that brings an Arc-style sidebar to Chrome's side panel: Favorites, pinned tabs that remember their address, nested folders, a list of open tabs, drag and drop, split view, and a one-step import from the Arc browser. Everything stays on your device.
+A Chrome extension that brings an Arc-style sidebar to Chrome's side panel: Favorites, pinned tabs that remember their address, nested folders, a list of open tabs, drag and drop, split view, and one-step imports of your bookmarks or your sidebar from the Arc browser. Everything stays on your device.
 
 ![Sidebar](store/screenshots/1-overview.png)
 
