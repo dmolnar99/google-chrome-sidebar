@@ -1,6 +1,6 @@
 # Sidebar — Privacy Policy
 
-_Effective 13 November 2026_
+_Effective 12 December 2026_
 
 Sidebar is a Chrome extension that shows your Favorites, pinned tabs, folders and open tabs in Chrome's side panel.
 
@@ -14,6 +14,7 @@ Sidebar stores the following **only in your Chrome profile on this device**, usi
 
 - **Your sidebar:** the titles and web addresses of your Favorites and pinned items, your folders and their order, and which folders are collapsed.
 - **Your theme color**, if you choose one.
+- **Whether you closed the import button** shown in an empty sidebar.
 - **Which open tab belongs to which item.** This is temporary: Chrome clears it when the browser restarts.
 
 Chrome deletes all of this when you remove the extension.

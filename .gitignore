@@ -6,3 +6,4 @@ fixtures/private/
 .DS_Store
 test-results/
 playwright-report/
+*.swp
