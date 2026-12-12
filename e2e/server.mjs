@@ -16,9 +16,12 @@ http
     const url = new URL(req.url, `http://localhost:${PORT}`);
     const [, kind, name = 'home'] = url.pathname.split('/');
     if (kind === 'favicon') {
-      res.writeHead(200, { 'content-type': 'image/svg+xml' }).end(favicon(name.replace('.svg', '')));
+      // "private" refuses to be shown by other origins, like some real sites' icons.
+      const policy = name === 'private.svg' ? { 'cross-origin-resource-policy': 'same-origin' } : {};
+      res.writeHead(200, { 'content-type': 'image/svg+xml', ...policy }).end(favicon(name.replace('.svg', '')));
       return;
     }
+    if (kind === 'stalled') return; // never responds, so its tab stays in the state before a page arrives
     const title = `${name[0].toUpperCase()}${name.slice(1)} page`;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(
       `<!doctype html><title>${title}</title><link rel="icon" href="/favicon/${name}.svg"><h1>${title}</h1><a href="/page/${name}-next">Next</a>`,

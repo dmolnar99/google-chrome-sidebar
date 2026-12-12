@@ -4,7 +4,7 @@ import { classes, faviconUrl, type Ctx } from './ctx';
 import { useNodeDnd, useSectionDrop } from './dnd';
 import { CloseIcon, FolderIcon, ResetIcon } from './icons';
 import { folderMenu, itemMenu, pinnedMenu } from './menus';
-import { tabFavicon } from './Tabs';
+import { TabContent } from './Tabs';
 
 function ItemRow({ ctx, item }: { ctx: Ctx; item: Item }) {
   const ts = ctx.tabStateOf(item);
@@ -105,8 +105,7 @@ export function DragPreview({ ctx, source, tab }: { ctx: Ctx; source: DragSource
     if (!tab) return null;
     return (
       <div className="row drag-preview">
-        <img src={tabFavicon(tab)} alt="" />
-        <span className="title">{tab.title || tab.url}</span>
+        <TabContent tab={tab} />
       </div>
     );
   }
