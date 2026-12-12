@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { tabLabel } from '@/src/ui/tabLabel';
 import { classes, faviconUrl, type Ctx } from './ctx';
 import { useSectionDrop, useTabDnd } from './dnd';
 import { CloseIcon, PlusIcon } from './icons';
@@ -6,8 +8,19 @@ import type { MenuEntry } from './Menu';
 
 export type Tab = Browser.tabs.Tab & { id: number };
 
-export function tabFavicon(tab: Browser.tabs.Tab) {
-  return tab.favIconUrl || faviconUrl(tab.url ?? '');
+/** A tab's icon and title, with stand-ins while its page is still on the way. */
+export function TabContent({ tab }: { tab: Browser.tabs.Tab }) {
+  // Chrome's icon service answers with a globe for sites it doesn't know, but fails without an address.
+  const fallback = faviconUrl(tab.url || tab.pendingUrl || 'about:blank');
+  // Some sites don't let other pages load their icon.
+  const [failed, setFailed] = useState<string>();
+  const src = tab.favIconUrl && tab.favIconUrl !== failed ? tab.favIconUrl : fallback;
+  return (
+    <>
+      <img src={src} alt="" onError={() => setFailed(tab.favIconUrl)} />
+      <span className={classes('title', !tab.title && 'pending')}>{tabLabel(tab)}</span>
+    </>
+  );
 }
 
 function tabMenu(ctx: Ctx, tab: Tab): MenuEntry[] {
@@ -36,8 +49,7 @@ function TabRow({ ctx, tab }: { ctx: Ctx; tab: Tab }) {
       onAuxClick={(e) => e.button === 1 && browser.tabs.remove(tab.id)}
       onContextMenu={(e) => ctx.openMenu(e, tabMenu(ctx, tab))}
     >
-      <img src={tabFavicon(tab)} alt="" />
-      <span className="title">{tab.title || tab.url}</span>
+      <TabContent tab={tab} />
       <button
         className="icon close"
         title="Close tab"
