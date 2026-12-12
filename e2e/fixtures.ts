@@ -1,11 +1,26 @@
 /// <reference types="chrome" />
 import { test as base, chromium, expect, type BrowserContext, type Page, type Worker } from '@playwright/test';
+import fs from 'node:fs';
 import path from 'node:path';
 
 export const PAGE = (name: string) => `http://localhost:4317/page/${name}`;
 const EXTENSION = path.resolve('.output/chrome-mv3');
 
+/**
+ * Copies the built extension with its optional permissions made required. Playwright can't click
+ * Chrome's permission prompt, and Chrome skips it for permissions the extension already has.
+ */
+function withOptionalPermissionsGranted(dir: string) {
+  fs.cpSync(EXTENSION, dir, { recursive: true });
+  const file = path.join(dir, 'manifest.json');
+  const { optional_permissions = [], ...manifest } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...manifest, permissions: [...manifest.permissions, ...optional_permissions] }));
+  return dir;
+}
+
 interface Fixtures {
+  /** Set with `test.use` to start with the optional permissions already granted. */
+  grantOptionalPermissions: boolean;
   context: BrowserContext;
   worker: Worker;
   extensionId: string;
@@ -14,10 +29,12 @@ interface Fixtures {
 }
 
 export const test = base.extend<Fixtures>({
-  context: async ({}, use) => {
+  grantOptionalPermissions: [false, { option: true }],
+  context: async ({ grantOptionalPermissions }, use, testInfo) => {
+    const extension = grantOptionalPermissions ? withOptionalPermissionsGranted(testInfo.outputPath('extension')) : EXTENSION;
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
-      args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     });
     await use(context);
     await context.close();
