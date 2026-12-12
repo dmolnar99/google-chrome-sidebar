@@ -9,6 +9,7 @@ pre { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--tile)
 kbd { font: inherit; padding: 0 5px; border-radius: 4px; background: var(--tile); }
 .button { display: inline-block; padding: 7px 14px; border-radius: 8px; background: var(--tile); cursor: pointer; }
 .button:hover { background: var(--hover); }
+.button:disabled { opacity: 0.5; cursor: default; }
 .button.primary { background: var(--fg); color: var(--bg); }
 .card { width: 100%; padding: 14px 16px; border-radius: 10px; background: var(--tile); display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .card.error strong { color: var(--danger); }

@@ -23,6 +23,7 @@ Chrome deletes all of this when you remove the extension.
 
 - **Your open tabs** (address, title and icon), to list them in the side panel and to link them to your saved items. This information is used on the spot and is never sent anywhere.
 - **Site icons**, through Chrome's built-in favicon service, which reads icons Chrome has already saved on your device.
+- **Your bookmarks**, only when you click **Import bookmarks** and allow access. Sidebar copies their titles, addresses and folders into your sidebar once, then gives the access back. It never changes your bookmarks.
 - **Files you choose yourself**, and only when you choose them: an Arc sidebar file (`StorableSidebar.json`) for the one-time import, or a Sidebar backup file for a restore. Sidebar reads only Favorites, pinned items, folders and the Space color from an Arc file. It never sees any other file.
 
 ## What Sidebar does not do
@@ -45,6 +46,7 @@ Chrome deletes all of this when you remove the extension.
 | `tabs` | To list your open tabs, open and switch to tabs when you click an item, and read a tab's address and title when you save it. |
 | `storage` | To save your sidebar and theme color on this device. |
 | `favicon` | To show site icons from Chrome's own icon cache. |
+| `bookmarks` (optional) | To copy your bookmarks into the sidebar. Requested only when you click **Import bookmarks**, and given back after the import. |
 
 ## Children
 

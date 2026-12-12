@@ -86,7 +86,7 @@ export function App() {
           {isEmpty && importHintDismissed === false && (
             <div className="empty">
               <button className="import" onClick={() => browser.runtime.openOptionsPage()}>
-                Import your Arc sidebar…
+                Import bookmarks or Arc sidebar…
               </button>
               <button className="dismiss" title="Dismiss" aria-label="Dismiss" onClick={() => importHintDismissedStore.setValue(true).catch(report)}>
                 <CloseIcon />
