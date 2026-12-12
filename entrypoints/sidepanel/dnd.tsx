@@ -9,6 +9,7 @@ import {
   useSensors,
   type CollisionDetection,
   type DragMoveEvent,
+  type Modifier,
 } from '@dnd-kit/core';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { resolveDrop, targetForRow, zoneAt, type Destination, type DragSource, type DropAction, type Zone } from '@/src/model/drop';
@@ -38,6 +39,18 @@ const collision: CollisionDetection = (args) => {
   const specific = hits.filter((h) => !String(h.id).startsWith('section:'));
   return specific.length ? specific : hits;
 };
+
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
+
+/** Stops the drag preview at the panel's edges. Only the preview: drops still follow the pointer. */
+const keepInPanel: Modifier = ({ transform, overlayNodeRect: rect }) =>
+  rect
+    ? {
+        ...transform,
+        x: clamp(transform.x, -rect.left, innerWidth - rect.width - rect.left),
+        y: clamp(transform.y, -rect.top, innerHeight - rect.height - rect.top),
+      }
+    : transform;
 
 const HOVER_EXPAND_MS = 600;
 
@@ -169,8 +182,9 @@ export function SidebarDnd(props: {
       onDragCancel={reset}
     >
       <DndState.Provider value={{ drop: outside ? undefined : drop, source }}>{props.children}</DndState.Provider>
-      <DragOverlay dropAnimation={null}>{source && !outside && props.renderOverlay(source)}</DragOverlay>
-      {source && outside && canLeave(source) && <p className="drop-out-hint">Release to open in another window</p>}
+      <DragOverlay dropAnimation={null} modifiers={[keepInPanel]}>
+        {source && (!outside || canLeave(source)) && props.renderOverlay(source)}
+      </DragOverlay>
     </DndContext>
   );
 }
