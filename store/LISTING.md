@@ -7,7 +7,7 @@ Paste-ready text for the Chrome Web Store Developer Dashboard. The images are in
 **Name:** Sidebar
 
 **Summary** (max 132 characters; the store takes it from the manifest's `description`, set in `wxt.config.ts`):
-> Favorites, pinned tabs and folders in Chrome's side panel. Drag tabs in to keep them, import from Arc, all on your device.
+> Favorites, pinned tabs and folders in Chrome's side panel. Drag tabs in to keep them, import bookmarks or Arc, all on your device.
 
 **Category:** Productivity → Tools (or Workflow & Planning)
 
@@ -31,6 +31,9 @@ Paste-ready text for the Chrome Web Store Developer Dashboard. The images are in
 >
 > SPLIT VIEW
 > Right-click any item or tab and choose Open in Split View to see it side by side with the page you're on (Chrome 155 or later).
+>
+> IMPORT YOUR BOOKMARKS
+> Copy all your bookmarks and their folders into the sidebar with one click. Your bookmarks stay as they are.
 >
 > IMPORT FROM ARC
 > Moving from the Arc browser? Import your Favorites, pinned tabs, folders and your Space's color from Arc's sidebar file in one step.
@@ -63,6 +66,7 @@ Paste-ready text for the Chrome Web Store Developer Dashboard. The images are in
 - `tabs`: Lists the window's open tabs in the panel, opens and switches tabs when the user clicks a saved item, pins Favorite tabs, and reads a tab's URL and title when the user saves it. Nothing is sent off the device.
 - `storage`: Saves the user's sidebar (titles, URLs, folders) and theme color locally in chrome.storage.
 - `favicon`: Shows site icons from Chrome's local favicon cache.
+- `bookmarks` (optional): Copies the user's bookmarks into the sidebar when they click Import bookmarks. Requested at that moment and removed right after. Bookmarks are only read, never changed, and nothing is sent off the device.
 
 **Remote code:** No, I am not using remote code. All code ships in the package.
 

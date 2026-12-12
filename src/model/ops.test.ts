@@ -15,4 +15,12 @@ describe('applyOp', () => {
     const replacement = { ...emptyState(), pinned: [] };
     expect(applyOp(s, { type: 'replace', state: replacement })).toBe(replacement);
   });
+
+  it('appends after what is already there', () => {
+    const only = (id: string) =>
+      applyOp(emptyState(), { type: 'add', node: { kind: 'item', id, title: id, url: `https://${id}.test/` }, container: 'pinned' });
+    const s = applyOp(only('a'), { type: 'append', state: only('b') });
+    expect(s.pinned).toEqual(['a', 'b']);
+    expect(Object.keys(s.nodes)).toEqual(['a', 'b']);
+  });
 });

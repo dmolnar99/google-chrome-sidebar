@@ -9,8 +9,10 @@ export default defineConfig({
   manifest: {
     name: 'Sidebar',
     // Also the Chrome Web Store summary (max 132 characters).
-    description: "Favorites, pinned tabs and folders in Chrome's side panel. Drag tabs in to keep them, import from Arc, all on your device.",
+    description: "Favorites, pinned tabs and folders in Chrome's side panel. Drag tabs in to keep them, import bookmarks or Arc, all on your device.",
     permissions: ['sidePanel', 'storage', 'tabs', 'favicon'],
+    // Requested when someone imports their bookmarks, and given back right after.
+    optional_permissions: ['bookmarks'],
     action: { default_title: 'Open Sidebar' },
     // Chrome allows at most four suggested keys; the rest are assignable in chrome://extensions/shortcuts.
     commands: {
