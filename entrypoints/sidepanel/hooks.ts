@@ -4,6 +4,7 @@ import { linksStore } from '@/src/links/store';
 import { sidebarStore } from '@/src/model/store';
 import { connectPanel } from '@/src/panelPort';
 import type { SidebarState } from '@/src/model/types';
+import { importHintDismissedStore } from '@/src/ui/importHintStore';
 
 /** The saved sidebar, kept live across windows via storage change events. */
 export function useSidebar(): SidebarState | undefined {
@@ -23,6 +24,16 @@ export function useLinks(): Links {
     return linksStore.watch((l) => setLinks(l ?? {}));
   }, []);
   return links;
+}
+
+/** Whether the import button was closed, in any window; undefined until it's known. */
+export function useImportHintDismissed(): boolean | undefined {
+  const [dismissed, setDismissed] = useState<boolean>();
+  useEffect(() => {
+    importHintDismissedStore.getValue().then(setDismissed);
+    return importHintDismissedStore.watch(setDismissed);
+  }, []);
+  return dismissed;
 }
 
 export interface WindowTabs {

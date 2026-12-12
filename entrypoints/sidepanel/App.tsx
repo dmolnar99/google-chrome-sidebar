@@ -1,12 +1,14 @@
 import { useCallback, useState } from 'react';
 import { send } from '@/src/messages';
+import { importHintDismissedStore } from '@/src/ui/importHintStore';
 import { useThemeColor } from '@/src/ui/themeStore';
 import type { Ctx } from './ctx';
 import { tabState } from './ctx';
 import { Dialog, type DialogRequest } from './Dialog';
 import { SidebarDnd } from './dnd';
 import { Favorites } from './Favorites';
-import { useLinks, useSidebar, useWindowTabs } from './hooks';
+import { useImportHintDismissed, useLinks, useSidebar, useWindowTabs } from './hooks';
+import { CloseIcon } from './icons';
 import { Menu, type MenuEntry } from './Menu';
 import { Tabs, type Tab } from './Tabs';
 import { DragPreview, Pinned } from './Tree';
@@ -16,6 +18,7 @@ export function App() {
   const state = useSidebar();
   const links = useLinks();
   const win = useWindowTabs();
+  const importHintDismissed = useImportHintDismissed();
   const [menu, setMenu] = useState<{ x: number; y: number; entries: MenuEntry[] }>();
   const [dialog, setDialog] = useState<DialogRequest>();
   const [error, setError] = useState<string>();
@@ -80,10 +83,15 @@ export function App() {
           <Favorites ctx={ctx} />
         </div>
         <div className="scroll" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
-          {isEmpty && (
-            <button className="empty" onClick={() => browser.runtime.openOptionsPage()}>
-              Import your Arc sidebar…
-            </button>
+          {isEmpty && importHintDismissed === false && (
+            <div className="empty">
+              <button className="import" onClick={() => browser.runtime.openOptionsPage()}>
+                Import your Arc sidebar…
+              </button>
+              <button className="dismiss" title="Dismiss" aria-label="Dismiss" onClick={() => importHintDismissedStore.setValue(true).catch(report)}>
+                <CloseIcon />
+              </button>
+            </div>
           )}
           <Pinned ctx={ctx} />
           <Tabs ctx={ctx} tabs={plainTabs} />
