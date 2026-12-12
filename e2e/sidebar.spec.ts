@@ -69,6 +69,43 @@ test('dragging an item down into Tabs unpins it and keeps its tab', async ({ con
   expect(await queryTabs(worker, { url: PAGE('news') })).toHaveLength(1);
 });
 
+test('outside the panel, an item’s preview waits at the edge and a folder’s disappears', async ({ panel }) => {
+  await panel.setViewportSize({ width: 300, height: 600 });
+  const preview = panel.locator('.drag-preview');
+  const outside = [
+    { x: 420, y: 300 },
+    { x: -120, y: 300 },
+    { x: 150, y: 720 },
+    { x: 150, y: -120 },
+  ];
+
+  const news = await pointIn(panel, row(panel, 'News page'));
+  await panel.mouse.move(news.x, news.y);
+  await panel.mouse.down();
+  for (const { x, y } of outside) {
+    await panel.mouse.move(x, y, { steps: 8 });
+    await expect(preview).toBeVisible();
+    await expect.poll(async () => {
+      const box = (await preview.boundingBox())!;
+      return box.x >= 0 && box.y >= 0 && box.x + box.width <= 300 && box.y + box.height <= 600;
+    }).toBe(true);
+    await expect(panel.getByText('Release to open')).toHaveCount(0);
+  }
+  await panel.keyboard.press('Escape');
+  await panel.mouse.up();
+  await expect(preview).toHaveCount(0);
+
+  const work = await pointIn(panel, row(panel, 'Work'));
+  await panel.mouse.move(work.x, work.y);
+  await panel.mouse.down();
+  await panel.mouse.move(work.x, work.y + 20, { steps: 4 });
+  await expect(preview).toBeVisible();
+  await panel.mouse.move(420, 300, { steps: 8 });
+  await expect(preview).toHaveCount(0);
+  await panel.keyboard.press('Escape');
+  await panel.mouse.up();
+});
+
 test('rename, new folder and moving into it via the right-click menu and drag', async ({ worker, panel }) => {
   await row(panel, 'News page').click({ button: 'right' });
   await panel.getByRole('menuitem', { name: 'Rename…' }).click();
