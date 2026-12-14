@@ -1,85 +1,94 @@
 import {
-  DndContext,
-  DragOverlay,
-  PointerSensor,
-  pointerWithin,
-  useDraggable,
-  useDroppable,
-  useSensor,
-  useSensors,
-  type CollisionDetection,
-  type DragMoveEvent,
-} from '@dnd-kit/core';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { resolveDrop, targetForRow, zoneAt, type Destination, type DragSource, type DropAction, type Zone } from '@/src/model/drop';
 import type { ScreenPoint } from '@/src/model/dropOut';
 import { childList } from '@/src/model/tree';
 import type { NodeId, SidebarState } from '@/src/model/types';
+import { wasDropped } from '@/src/ui/dragRelease';
+
+/*
+ * Dragging uses the browser's own drag and drop, because only that can show the dragged tab outside
+ * the panel and deliver it to another window's panel. Panels can't read what a drag from another
+ * window carries until it's dropped, so the panel where it starts tells the others over a channel.
+ */
+
+/** Marks our drags. Web pages ignore the unknown type, so dropping on them does nothing by itself. */
+const DRAG_TYPE = 'application/x-sidebar-drag';
+const isMac = navigator.platform.startsWith('Mac');
 
 type Section = 'favorites' | 'pinned' | 'tabs';
 type DropData =
   | { type: 'node'; id: NodeId; layout: 'list' | 'grid' }
   | { type: 'tab'; tabId: number; index: number }
   | { type: 'section'; section: Section };
-/** `key` matches the drop target's id, e.g. "node:<id>" or "tab:<id>". */
+/** `key` matches the drop target, e.g. "node:<id>" or "tab:<id>". */
 type Indicator = { key: string; zone: Zone } | { section: Section };
 interface Drop {
   action: DropAction;
   indicator: Indicator;
 }
+interface Drag {
+  source: DragSource;
+  /** The window whose panel the drag started in. */
+  windowId: number;
+  incognito: boolean;
+}
+type ChannelMessage =
+  | { type: 'start'; drag: Drag }
+  | { type: 'end' }
+  /** A panel handled the drop, so the panel where the drag started has nothing left to do. */
+  | { type: 'taken' };
 
-const DndState = createContext<{ drop?: Drop; source?: DragSource }>({});
+interface DndContextValue {
+  drop?: Drop;
+  source?: DragSource;
+  register: (el: HTMLElement, data: DropData) => void;
+  prepare: (source: DragSource | undefined) => void;
+  start: (e: ReactDragEvent<HTMLElement>, source: DragSource) => void;
+  end: (e: ReactDragEvent<HTMLElement>, source: DragSource) => void;
+}
+const DndState = createContext<DndContextValue>({ register() {}, prepare() {}, start() {}, end() {} });
 
 const sourceKey = (s: DragSource) => (s.kind === 'node' ? `node:${s.id}` : `tab:${s.tabId}`);
-
-/** Rows and tiles win over the section they sit in; sections catch drops on empty space. */
-const collision: CollisionDetection = (args) => {
-  const hits = pointerWithin(args);
-  const specific = hits.filter((h) => !String(h.id).startsWith('section:'));
-  return specific.length ? specific : hits;
-};
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const HOVER_EXPAND_MS = 600;
 
 export function SidebarDnd(props: {
   state: SidebarState;
+  windowId: number;
   /** Number of tabs in the window; dropping on the Tabs section's empty space appends there. */
   tabCount: number;
+  /** A tab's position in this window, or undefined for a tab of another window. */
   tabIndex: (tabId: number) => number | undefined;
-  onDrop: (action: DropAction) => void;
-  /** An item or tab was released outside the panel, at `point` on screen. */
+  /** Something was dropped in this panel. `fromWindowId` is where the drag started. */
+  onDrop: (action: DropAction, fromWindowId: number) => void;
+  /** An item or tab was released outside every panel, at `point` on screen. */
   onDropOutside: (source: DragSource, point: ScreenPoint) => void;
   onExpand: (folderId: NodeId) => void;
-  renderOverlay: (source: DragSource) => ReactNode;
+  renderPreview: (source: DragSource) => ReactNode;
   children: ReactNode;
 }) {
   const { state } = props;
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const targets = useRef(new WeakMap<Element, DropData>()).current;
+  const channel = useRef<BroadcastChannel>(undefined);
+  const preview = useRef<HTMLDivElement>(null);
+  /** The drag going on in any window; `source` follows it for rendering. */
+  const drag = useRef<Drag>(undefined);
+  const taken = useRef(false);
   const [source, setSource] = useState<DragSource>();
+  const [previewed, setPreviewed] = useState<DragSource>();
   const [drop, setDrop] = useState<Drop>();
   const expand = useRef<{ id: NodeId; timer: ReturnType<typeof setTimeout> }>(undefined);
-  // Chrome keeps sending the panel pointer events after the pointer leaves it, so a release
-  // outside is still seen here. dnd-kit only reports panel coordinates; track screen ones too.
-  const pointer = useRef<ScreenPoint & { outside: boolean }>(undefined);
-  const [outside, setOutside] = useState(false);
-  const follow = useRef((e: PointerEvent) => {
-    const out = e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth || e.clientY >= innerHeight;
-    pointer.current = { x: e.screenX, y: e.screenY, outside: out };
-    setOutside(out);
-  }).current;
-  const unfollow = () => {
-    removeEventListener('pointermove', follow, true);
-    removeEventListener('pointerup', follow, true);
-    pointer.current = undefined;
-    setOutside(false);
-  };
-  useEffect(
-    () => () => {
-      removeEventListener('pointermove', follow, true);
-      removeEventListener('pointerup', follow, true);
-    },
-    [follow],
-  );
 
   /** Folders stay in the sidebar; items and tabs can leave it. */
   const canLeave = (s: DragSource) => s.kind === 'tab' || state.nodes[s.id]?.kind === 'item';
@@ -89,108 +98,185 @@ export function SidebarDnd(props: {
     expand.current = undefined;
   };
 
-  const track = (e: DragMoveEvent) => {
-    const data = e.over?.data.current as DropData | undefined;
-    const dragged = e.active.data.current as DragSource;
-    let next: Drop | undefined;
-    let hoverFolder: NodeId | undefined;
-    if (e.over && data) {
-      const start = e.activatorEvent as PointerEvent;
-      const x = start.clientX + e.delta.x;
-      const y = start.clientY + e.delta.y;
-      const rect = e.over.rect;
-      const fraction = (y - rect.top) / rect.height;
-      let dest: Destination | undefined;
-      let indicator: Indicator;
-      if (data.type === 'section') {
-        dest =
-          data.section === 'tabs'
-            ? { kind: 'tabs', index: props.tabCount }
-            : { kind: 'tree', container: data.section, index: childList(state, data.section).length };
-        indicator = { section: data.section };
-      } else if (data.type === 'tab') {
-        const zone = zoneAt(fraction, false);
-        dest = { kind: 'tabs', index: zone === 'before' ? data.index : data.index + 1 };
-        indicator = { key: `tab:${data.tabId}`, zone };
-      } else {
-        const node = state.nodes[data.id];
-        const isFolder = node?.kind === 'folder';
-        const zone: Zone = data.layout === 'grid' ? (x - rect.left < rect.width / 2 ? 'before' : 'after') : zoneAt(fraction, isFolder);
-        const target = targetForRow(state, data.id, zone, { expanded: isFolder && !node.collapsed });
-        dest = target && { kind: 'tree', ...target };
-        indicator = { key: `node:${data.id}`, zone };
-        if (isFolder && node.collapsed && zone === 'inside') hoverFolder = node.id;
-      }
-      const action = dest && resolveDrop(state, dragged, dest, props.tabIndex);
-      if (action) next = { action, indicator };
-    }
-
-    if (hoverFolder !== expand.current?.id) {
-      stopExpand();
-      if (hoverFolder) {
-        const id = hoverFolder;
-        expand.current = { id, timer: setTimeout(() => props.onExpand(id), HOVER_EXPAND_MS) };
-      }
-    }
-    // Pointer moves fire constantly; only re-render when the drop position actually changes.
-    setDrop((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-  };
-
-  const reset = () => {
+  const leave = () => {
     stopExpand();
-    unfollow();
-    setSource(undefined);
     setDrop(undefined);
   };
 
-  return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={collision}
-      onDragStart={(e) => {
-        setSource(e.active.data.current as DragSource);
-        addEventListener('pointermove', follow, true);
-        addEventListener('pointerup', follow, true);
-      }}
-      // onDragMove reports the previous pointer position's target; onDragOver fires once the
-      // target catches up. Tracking both keeps the drop position in sync with the pointer.
-      onDragMove={track}
-      onDragOver={track}
-      onDragEnd={(e) => {
-        const dragged = e.active.data.current as DragSource;
-        const p = pointer.current;
-        if (p?.outside) {
-          if (canLeave(dragged)) props.onDropOutside(dragged, { x: p.x, y: p.y });
-        } else if (drop) {
-          props.onDrop(drop.action);
-        }
-        reset();
-      }}
-      onDragCancel={reset}
-    >
-      <DndState.Provider value={{ drop: outside ? undefined : drop, source }}>{props.children}</DndState.Provider>
-      <DragOverlay dropAnimation={null}>{source && !outside && props.renderOverlay(source)}</DragOverlay>
-    </DndContext>
-  );
-}
+  const reset = () => {
+    drag.current = undefined;
+    leave();
+    setSource(undefined);
+  };
 
-function useIndicator(key: string): Zone | undefined {
-  const indicator = useContext(DndState).drop?.indicator;
-  return indicator && 'key' in indicator && indicator.key === key ? indicator.zone : undefined;
+  /** Rows and tiles win over the section they sit in; sections catch drops on empty space. */
+  const targetAt = (el: EventTarget | null) => {
+    for (let at = el instanceof Element ? el : null; at; at = at.parentElement) {
+      const data = targets.get(at);
+      if (data) return { data, rect: at.getBoundingClientRect() };
+    }
+    return undefined;
+  };
+
+  const dropAt = (e: DragEvent, dragged: DragSource): { drop?: Drop; hoverFolder?: NodeId } => {
+    const target = targetAt(e.target);
+    if (!target) return {};
+    const { data, rect } = target;
+    const fraction = (e.clientY - rect.top) / rect.height;
+    let dest: Destination | undefined;
+    let indicator: Indicator;
+    let hoverFolder: NodeId | undefined;
+    if (data.type === 'section') {
+      dest =
+        data.section === 'tabs'
+          ? { kind: 'tabs', index: props.tabCount }
+          : { kind: 'tree', container: data.section, index: childList(state, data.section).length };
+      indicator = { section: data.section };
+    } else if (data.type === 'tab') {
+      const zone = zoneAt(fraction, false);
+      dest = { kind: 'tabs', index: zone === 'before' ? data.index : data.index + 1 };
+      indicator = { key: `tab:${data.tabId}`, zone };
+    } else {
+      const node = state.nodes[data.id];
+      const isFolder = node?.kind === 'folder';
+      const zone: Zone =
+        data.layout === 'grid' ? (e.clientX - rect.left < rect.width / 2 ? 'before' : 'after') : zoneAt(fraction, isFolder);
+      const row = targetForRow(state, data.id, zone, { expanded: isFolder && !node.collapsed });
+      dest = row && { kind: 'tree', ...row };
+      indicator = { key: `node:${data.id}`, zone };
+      if (isFolder && node.collapsed && zone === 'inside') hoverFolder = node.id;
+    }
+    const action = dest && resolveDrop(state, dragged, dest, props.tabIndex);
+    return { drop: action && { action, indicator }, hoverFolder };
+  };
+
+  /** The drag an event belongs to, if this panel can take it. */
+  const acceptable = (e: DragEvent) => (e.dataTransfer?.types.includes(DRAG_TYPE) ? drag.current : undefined);
+
+  const onOver = (e: DragEvent) => {
+    const current = acceptable(e);
+    if (!current) return;
+    // Accept drops on the whole panel, even where they change nothing: that's how to call off a
+    // drag, and otherwise it would count as a drop outside.
+    e.preventDefault();
+    e.dataTransfer!.dropEffect = 'move';
+    const { drop: next, hoverFolder } = dropAt(e, current.source);
+    if (hoverFolder !== expand.current?.id) {
+      stopExpand();
+      if (hoverFolder) expand.current = { id: hoverFolder, timer: setTimeout(() => props.onExpand(hoverFolder), HOVER_EXPAND_MS) };
+    }
+    // These events fire constantly; only re-render when the drop position actually changes.
+    setDrop((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+  };
+
+  const onDrop = (e: DragEvent) => {
+    const current = acceptable(e);
+    if (!current) return;
+    e.preventDefault();
+    taken.current = true;
+    channel.current?.postMessage({ type: 'taken' } satisfies ChannelMessage);
+    const { drop: final } = dropAt(e, current.source);
+    reset();
+    if (final) props.onDrop(final.action, current.windowId);
+  };
+
+  const onMessage = (message: ChannelMessage) => {
+    if (message.type === 'taken') taken.current = true;
+    else if (message.type === 'end') reset();
+    // Tabs can't move between normal and incognito windows, so those drags pass this panel by.
+    else if (message.drag.incognito === browser.extension.inIncognitoContext) {
+      drag.current = message.drag;
+      setSource(message.drag.source);
+    }
+  };
+
+  // The listeners below stay attached for good; this lets them see the latest props and state.
+  const latest = useRef({ onOver, onDrop, onMessage, leave, reset });
+  latest.current = { onOver, onDrop, onMessage, leave, reset };
+  useEffect(() => {
+    const abort = new AbortController();
+    const options = { signal: abort.signal };
+    addEventListener('dragover', (e) => latest.current.onOver(e), options);
+    addEventListener('drop', (e) => latest.current.onDrop(e), options);
+    addEventListener('dragleave', (e) => !e.relatedTarget && latest.current.leave(), options);
+    // No pointer events fire during a drag. One without a button held means the drag is over, even if
+    // its end went unreported because the dragged row or its window is gone.
+    addEventListener('pointermove', (e) => e.buttons === 0 && drag.current && latest.current.reset(), options);
+    const ch = new BroadcastChannel('sidebar-drag');
+    ch.onmessage = (e) => latest.current.onMessage(e.data as ChannelMessage);
+    channel.current = ch;
+    return () => {
+      abort.abort();
+      ch.close();
+    };
+  }, []);
+
+  const start = (e: ReactDragEvent<HTMLElement>, dragged: DragSource) => {
+    // Pressing a row's own buttons (close, reset) doesn't drag the row.
+    const button = document.elementFromPoint(e.clientX, e.clientY)?.closest('button');
+    if (button && button !== e.currentTarget && e.currentTarget.contains(button)) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.setData(DRAG_TYPE, sourceKey(dragged));
+    e.dataTransfer.effectAllowed = 'move';
+    if (preview.current?.firstElementChild) e.dataTransfer.setDragImage(preview.current.firstElementChild, 16, 20);
+    const started: Drag = { source: dragged, windowId: props.windowId, incognito: browser.extension.inIncognitoContext };
+    taken.current = false;
+    drag.current = started;
+    channel.current?.postMessage({ type: 'start', drag: started } satisfies ChannelMessage);
+    // Chrome gives up on the drag if the page changes around the dragged row while it's starting.
+    setTimeout(() => drag.current === started && setSource(dragged));
+  };
+
+  const end = async (e: ReactDragEvent<HTMLElement>, dragged: DragSource) => {
+    const point = { x: e.screenX, y: e.screenY };
+    const inPanel = e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight;
+    const accepted = e.dataTransfer.dropEffect !== 'none';
+    const released = wasDropped(window, { releaseExpected: isMac });
+    reset();
+    setPreviewed(undefined);
+    channel.current?.postMessage({ type: 'end' } satisfies ChannelMessage);
+    if (taken.current || inPanel || !canLeave(dragged)) return;
+    if (accepted) {
+      // Either another window's panel, whose message is on its way, or a web page that takes any drop.
+      await wait(50);
+      if (taken.current) return;
+    } else if (!(await released)) return;
+    props.onDropOutside(dragged, point);
+  };
+
+  const register = useCallback((el: HTMLElement, data: DropData) => void targets.set(el, data), [targets]);
+
+  return (
+    <DndState.Provider value={{ drop, source, register, prepare: setPreviewed, start, end }}>
+      {props.children}
+      {/* Off-screen: Chrome takes a picture of it when the drag starts. */}
+      <div ref={preview} className="drag-preview-holder" aria-hidden>
+        {previewed && props.renderPreview(previewed)}
+      </div>
+    </DndState.Provider>
+  );
 }
 
 function useDragAndDrop(source: DragSource, data: DropData) {
   const key = sourceKey(source);
-  const drag = useDraggable({ id: key, data: source });
-  const target = useDroppable({ id: key, data });
+  const dnd = useContext(DndState);
+  const indicator = dnd.drop?.indicator;
   return {
     ref: (el: HTMLElement | null) => {
-      drag.setNodeRef(el);
-      target.setNodeRef(el);
+      if (el) dnd.register(el, data);
     },
-    handlers: drag.listeners,
-    isDragging: drag.isDragging,
-    dropZone: useIndicator(key),
+    handlers: {
+      draggable: true,
+      // Rendered on press rather than when the drag starts, so its icon has time to load.
+      onPointerDown: (e: ReactPointerEvent) => e.button === 0 && dnd.prepare(source),
+      onPointerUp: () => dnd.prepare(undefined),
+      onDragStart: (e: ReactDragEvent<HTMLElement>) => dnd.start(e, source),
+      onDragEnd: (e: ReactDragEvent<HTMLElement>) => void dnd.end(e, source),
+    },
+    isDragging: dnd.source !== undefined && sourceKey(dnd.source) === key,
+    dropZone: indicator && 'key' in indicator && indicator.key === key ? indicator.zone : undefined,
   };
 }
 
@@ -206,11 +292,12 @@ export function useTabDnd(tabId: number, index: number) {
 
 /** A section's empty space accepts drops, appending to the section. */
 export function useSectionDrop(section: Section) {
-  const target = useDroppable({ id: `section:${section}`, data: { type: 'section', section } satisfies DropData });
-  const { drop, source } = useContext(DndState);
+  const { drop, source, register } = useContext(DndState);
   const indicator = drop?.indicator;
   return {
-    ref: target.setNodeRef,
+    ref: (el: HTMLElement | null) => {
+      if (el) register(el, { type: 'section', section });
+    },
     isTarget: !!indicator && 'section' in indicator && indicator.section === section,
     isDragging: source !== undefined,
   };

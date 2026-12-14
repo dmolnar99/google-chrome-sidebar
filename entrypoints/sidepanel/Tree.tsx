@@ -27,7 +27,6 @@ function ItemRow({ ctx, item }: { ctx: Ctx; item: Item }) {
         <button
           className="icon"
           title="Back to saved URL"
-          onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
             ctx.run({ type: 'reset', ...command });
@@ -40,7 +39,6 @@ function ItemRow({ ctx, item }: { ctx: Ctx; item: Item }) {
         <button
           className="icon close"
           title="Close tab"
-          onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
             ctx.run({ type: 'closeTab', ...command });

@@ -53,7 +53,6 @@ function TabRow({ ctx, tab }: { ctx: Ctx; tab: Tab }) {
       <button
         className="icon close"
         title="Close tab"
-        onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {
           e.stopPropagation();
           browser.tabs.remove(tab.id);

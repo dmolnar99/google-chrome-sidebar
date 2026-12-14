@@ -47,6 +47,13 @@ Out (for now): Spaces, Today auto-archive, Archive, Split View, Peek, Little Arc
 ### Split view
 - Right-click → Open in Split View (items and plain tabs, Chrome 155+, hidden otherwise). An item without a tab opens in a new tab split with the current one; an open tab is moved next to the current tab, with pinned state and tab group matched, then split. A Favorite's tab stays unpinned while it's in a split.
 
+### Dragging out of the sidebar
+- Dropping an item or tab on any Chrome window's page moves it there and splits it with the page showing, on the half it was dropped on. In a window that's already split it replaces the tab it was dropped on, which stays open. A tab already showing there does nothing. (The right-click menu keeps its own behaviour: it replaces the split around the active tab.)
+- Dropping it outside every Chrome window, or on a window of the other kind (normal/incognito), opens a new window. Before Chrome 155 a drop on its own window does too, and a drop on another window adds it as the last tab.
+- Dropping it in another window's sidebar works like in its own. Tabs move to that window; moving Favorites, pinned items or folders only changes the shared order.
+- Uses the browser's native drag and drop, so the preview follows the pointer everywhere. The costs: macOS plays a fly-back animation before Chrome reports a drop outside a sidebar (about half a second), and cancelling with Escape has to be inferred from input that arrives afterwards (`src/ui/dragRelease.ts`).
+- No highlight over the page: that would need access to every website.
+
 ### Keyboard shortcuts (`chrome.commands`)
 - Defaults: toggle sidebar (⌥S), pin/unpin current tab (⌥D). Pin/unpin on a Favorite or pinned item's tab removes the item and keeps the tab.
 - Toggle works by open panels holding a port to the worker; closing asks the panel to `window.close()`.
@@ -73,7 +80,7 @@ Out (for now): Spaces, Today auto-archive, Archive, Split View, Peek, Little Arc
 - Arc-style: no borders, rounded rows, square Favorite tiles, light/dark following the system setting.
 
 ### Stack
-- TypeScript, WXT, React, dnd-kit, Vitest.
+- TypeScript, WXT, React, Vitest.
 - Permissions kept to a minimum: `sidePanel`, `tabs`, `tabGroups` (only if needed), `storage`, `favicon`, plus `bookmarks` on request. No code loaded from the internet.
 
 ### Testing

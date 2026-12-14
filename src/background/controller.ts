@@ -2,7 +2,7 @@ import { linksStore, windowFocusStore } from '@/src/links/store';
 import { linkTab, moveTab, pinChanges, pruneLinks, relink, tabForItem, unlinkTab, type Links } from '@/src/links/links';
 import type { Command } from '@/src/messages';
 import { finalTabIndex } from '@/src/model/drop';
-import { recordFocus, windowAt } from '@/src/model/dropOut';
+import { recordFocus, sideAt, windowAt, type ScreenPoint, type Side } from '@/src/model/dropOut';
 import { applyOp } from '@/src/model/ops';
 import { sidebarStore } from '@/src/model/store';
 import { newId } from '@/src/model/tree';
@@ -130,6 +130,8 @@ export class Controller {
       case 'saveTab': {
         const tab = await browser.tabs.get(command.tabId);
         if (!tab.url || tab.id === undefined) throw new Error('That tab has no URL to save');
+        const windowId = command.windowId ?? tab.windowId;
+        if (windowId !== tab.windowId) await this.moveToWindow(tab, windowId);
         const item: Item = { kind: 'item', id: newId(), title: tab.title || tab.url, url: tab.url };
         const state = applyOp(await sidebarStore.getValue(), {
           type: 'add',
@@ -138,26 +140,29 @@ export class Controller {
           index: command.index,
         });
         await sidebarStore.setValue(state);
-        await this.updateLinks((l) => linkTab(l, tab.id!, item.id, tab.windowId));
+        await this.updateLinks((l) => linkTab(l, tab.id!, item.id, windowId));
         return;
       }
       case 'unpin': {
         const state = await sidebarStore.getValue();
         const item = state.nodes[command.itemId];
         if (item?.kind !== 'item') throw new Error('Only items can be unpinned');
-        const tabId = tabForItem(await this.links(), item.id, command.windowId);
+        const links = await this.links();
+        const tabId =
+          tabForItem(links, item.id, command.windowId) ??
+          (command.fromWindowId === undefined ? undefined : tabForItem(links, item.id, command.fromWindowId));
         const next = applyOp(state, { type: 'remove', id: item.id });
         await sidebarStore.setValue(next);
         await this.updateLinks((l) => pruneLinks(l, (id) => !!next.nodes[id]));
         if (tabId === undefined) {
           await browser.tabs.create({ windowId: command.windowId, url: item.url, index: command.index, active: true });
         } else {
-          await this.moveTabTo(tabId, command.index);
+          await this.moveTabTo(tabId, command.index, command.windowId);
         }
         return;
       }
       case 'moveTab':
-        await this.moveTabTo(command.tabId, command.index);
+        await this.moveTabTo(command.tabId, command.index, command.windowId);
         return;
       case 'togglePin': {
         const tab = await browser.tabs.get(command.tabId);
@@ -207,16 +212,22 @@ export class Controller {
       return;
     }
 
+    await unsplit(await browser.tabs.get(tabId));
+    await this.splitTabs(active.id, tabId, 'right');
+  }
+
+  /** Puts `tabId` beside `keptId` in a split view, on `side`. Both must be in one window and not split. */
+  private async splitTabs(keptId: number, tabId: number, side: Side) {
+    const kept = await browser.tabs.get(keptId);
     let tab: Browser.tabs.Tab = await browser.tabs.get(tabId);
-    await unsplit(tab);
-    if (tab.pinned !== active.pinned) tab = (await browser.tabs.update(tabId, { pinned: active.pinned })) ?? tab;
-    if (tab.groupId !== active.groupId) {
-      if (active.groupId === -1) await browser.tabs.ungroup(tabId);
-      else await browser.tabs.group({ groupId: active.groupId, tabIds: [tabId] });
+    if (tab.pinned !== kept.pinned) tab = (await browser.tabs.update(tabId, { pinned: kept.pinned })) ?? tab;
+    if (tab.groupId !== kept.groupId) {
+      if (kept.groupId === -1) await browser.tabs.ungroup(tabId);
+      else await browser.tabs.group({ groupId: kept.groupId, tabIds: [tabId] });
     }
-    const current = await browser.tabs.get(active.id);
-    await browser.tabs.move(tabId, { index: finalTabIndex((await browser.tabs.get(tabId)).index, current.index + 1) });
-    await browser.tabs.createSplit([active.id, tabId]);
+    const [from, beside] = [(await browser.tabs.get(tabId)).index, (await browser.tabs.get(keptId)).index];
+    await browser.tabs.move(tabId, { index: finalTabIndex(from, side === 'left' ? beside : beside + 1) });
+    await browser.tabs.createSplit(side === 'left' ? [tabId, keptId] : [keptId, tabId]);
     await browser.tabs.update(tabId, { active: true });
   }
 
@@ -225,10 +236,13 @@ export class Controller {
   }
 
   /**
-   * Moves a tab dragged out of the panel to the Chrome window under `point`, as that window's last
-   * tab, or into a new window. An item without a tab in the source window opens fresh at the
-   * destination; one that already has a tab in the target window just switches to it. Returns the
-   * new window's id, so the panel can open itself there.
+   * Splits a tab dragged out of the panel with the page of the Chrome window under `point`, or
+   * moves it into a new window if there is none. An item without a tab in the source window opens
+   * fresh at the destination; one that already has a tab in the target window uses that one.
+   * Returns the new window's id, so the panel can open itself there.
+   *
+   * Before Chrome 155 there are no split views for extensions: the tab then becomes the target
+   * window's last tab, or goes into a new window when dropped on the window it came from.
    */
   private async dropOut({ source, windowId, point }: Extract<Command, { type: 'dropOut' }>): Promise<number | undefined> {
     let links = await this.links();
@@ -263,7 +277,15 @@ export class Controller {
       await this.updateLinks((l) => moveTab(l, tab.id!, to));
     };
 
-    if (target !== undefined) {
+    if (target !== undefined && typeof browser.tabs.createSplit === 'function') {
+      const there = itemId === undefined ? undefined : tabForItem(links, itemId, target);
+      const dropped = there ?? tab?.id;
+      await this.splitInto(target, point, dropped ?? item!);
+      if (target !== windowId) await browser.windows.update(target, { focused: true });
+      return undefined;
+    }
+
+    if (target !== undefined && target !== windowId) {
       const there = itemId === undefined ? undefined : tabForItem(links, itemId, target);
       if (there !== undefined) {
         await browser.tabs.update(there, { active: true });
@@ -312,11 +334,62 @@ export class Controller {
     });
   }
 
-  private async moveTabTo(tabId: number, insertAt: number) {
+  /**
+   * Splits `dropped` (a tab, or an item to open in a new one) with the visible page of a window, on
+   * the half under `point`. In a window that's already split, it takes the place of the tab it was
+   * dropped on, which stays open on its own.
+   */
+  private async splitInto(windowId: number, point: ScreenPoint, dropped: number | Item) {
+    const tabs = (await browser.tabs.query({ windowId })).sort((a, b) => a.index - b.index);
+    const active = tabs.find((t) => t.active);
+    if (active?.id === undefined) return;
+    const isSplit = active.splitViewId !== undefined && active.splitViewId !== -1;
+    const visible = isSplit ? tabs.filter((t) => t.splitViewId === active.splitViewId) : [active];
+    if (visible.some((t) => t.id === dropped)) return; // already on screen there
+
+    const [window, panelSide] = await Promise.all([browser.windows.get(windowId), this.panelSide()]);
+    const side = sideAt(point.x, window, visible.map((t) => t.width ?? 0), panelSide);
+    const kept = visible.length < 2 ? active : side === 'left' ? visible[1]! : visible[0]!;
+    await this.unsplit(active);
+    const keptId = kept.id!;
+    if (!kept.active) await browser.tabs.update(keptId, { active: true });
+
+    if (typeof dropped !== 'number') {
+      const { index } = await browser.tabs.get(keptId);
+      const tab = await browser.tabs.create({
+        splitWithTabId: keptId,
+        index: side === 'left' ? index : index + 1,
+        url: dropped.url,
+        active: true,
+      });
+      if (tab.id !== undefined) await this.updateLinks((l) => linkTab(l, tab.id!, dropped.id, windowId));
+      return;
+    }
+    const tab = await browser.tabs.get(dropped);
+    if (tab.windowId === windowId) await this.unsplit(tab);
+    else await this.moveToWindow(tab, windowId);
+    await this.splitTabs(keptId, dropped, side);
+  }
+
+  /** Which side of the window Chrome shows side panels on (Chrome 140+; the right is its default). */
+  private async panelSide(): Promise<Side> {
+    if (typeof browser.sidePanel?.getLayout !== 'function') return 'right';
+    return (await browser.sidePanel.getLayout()).side;
+  }
+
+  /** Moves a tab to another window, at `index` or the end, along with its link. It leaves any split view. */
+  private async moveToWindow(tab: Browser.tabs.Tab, windowId: number, index = -1) {
+    await this.unsplit(tab);
+    await browser.tabs.move(tab.id!, { windowId, index });
+    await this.updateLinks((l) => moveTab(l, tab.id!, windowId));
+  }
+
+  private async moveTabTo(tabId: number, insertAt: number, windowId?: number) {
     const tab = await browser.tabs.get(tabId);
     // Chrome keeps pinned tabs at the front; a plain tab can't sit among them.
     if (tab.pinned) await browser.tabs.update(tabId, { pinned: false });
-    await browser.tabs.move(tabId, { index: finalTabIndex(tab.index, insertAt) });
+    if (windowId !== undefined && windowId !== tab.windowId) await this.moveToWindow(tab, windowId, insertAt);
+    else await browser.tabs.move(tabId, { index: finalTabIndex(tab.index, insertAt) });
   }
 
   onTabRemoved(tabId: number) {

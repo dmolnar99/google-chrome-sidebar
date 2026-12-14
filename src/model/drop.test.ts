@@ -98,6 +98,10 @@ describe('resolveDrop', () => {
     expect(resolveDrop(sample(), { kind: 'tab', tabId: 101 }, { kind: 'tabs', index: 2 }, tabIndex)).toBeUndefined();
   });
 
+  it('lets a tab from another window go anywhere in the list', () => {
+    expect(resolveDrop(sample(), { kind: 'tab', tabId: 999 }, { kind: 'tabs', index: 0 }, tabIndex)).toEqual({ type: 'moveTab', tabId: 999, index: 0 });
+  });
+
   it('still moves nodes within the tree', () => {
     expect(resolveDrop(sample(), { kind: 'node', id: 'a' }, { kind: 'tree', container: 'pinned', index: 3 }, tabIndex)).toEqual({
       type: 'move',

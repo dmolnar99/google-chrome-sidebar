@@ -129,6 +129,11 @@ await panel.mouse.down();
 for (let i = 1; i <= 20; i++) {
   await panel.mouse.move(start.x + (end.x - start.x) * (i / 20), start.y + (end.y - start.y) * (i / 20));
 }
+// The system draws what follows the pointer, so it isn't in a screenshot; show the panel's original of it there.
+await panel.evaluate(({ x, y }) => {
+  Object.assign(document.querySelector('.drag-preview-holder').style, { left: `${x - 16}px`, top: `${y - 20}px`, zIndex: 10 });
+  document.querySelector('.drag-preview').style.boxShadow = 'var(--shadow)';
+}, end);
 const panelDrag = path.join(tmp, 'panel-drag.png');
 await shootPanel(panelDrag);
 await panel.keyboard.press('Escape');

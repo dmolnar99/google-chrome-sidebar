@@ -248,7 +248,7 @@ describe('Controller: dragging out of the panel', () => {
     expect((await sidebarStore.getValue()).favorites).toEqual(['a']);
   });
 
-  it('treats a drop on the source window’s own page as "new window"', async () => {
+  it('opens a new window for a drop on the source window’s own page when Chrome can’t split tabs', async () => {
     const { controller, source, created } = await twoWindows();
     const tab = await fakeBrowser.tabs.create({ windowId: source, url: 'https://plain.test/' });
     await controller.handle({ type: 'dropOut', source: { tabId: tab.id! }, windowId: source, point: ON_SOURCE });
