@@ -82,7 +82,10 @@ export function finalTabIndex(from: number, insertAt: number): number {
   return from < insertAt ? insertAt - 1 : insertAt;
 }
 
-/** Decides what a drop does, or undefined if it isn't allowed or changes nothing. */
+/**
+ * Decides what a drop does, or undefined if it isn't allowed or changes nothing. `tabIndex` returns
+ * undefined for a tab dragged in from another window, which can go anywhere in the list.
+ */
 export function resolveDrop(
   state: SidebarState,
   source: DragSource,
@@ -103,6 +106,6 @@ export function resolveDrop(
     return { type: 'saveTab', tabId: source.tabId, container: dest.container, index: dest.index };
   }
   const from = tabIndex(source.tabId);
-  if (from === undefined || finalTabIndex(from, dest.index) === from) return undefined;
+  if (from !== undefined && finalTabIndex(from, dest.index) === from) return undefined;
   return { type: 'moveTab', tabId: source.tabId, index: dest.index };
 }

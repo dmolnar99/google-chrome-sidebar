@@ -27,7 +27,7 @@ Paste-ready text for the Chrome Web Store Developer Dashboard. The images are in
 > Group pinned items into folders, nested as deep as you like. Open and close them with a click.
 >
 > DRAG AND DROP
-> Drag an open tab into the sidebar or a folder to keep it. Drag items around to reorder them. Drag an item down into your tabs to unpin it.
+> Drag an open tab into the sidebar or a folder to keep it. Drag items around to reorder them. Drag an item down into your tabs to unpin it. Drop a tab on a page to see both side by side, in another window's sidebar to move it there, or outside the browser to give it its own window.
 >
 > SPLIT VIEW
 > Right-click any item or tab and choose Open in Split View to see it side by side with the page you're on (Chrome 155 or later).

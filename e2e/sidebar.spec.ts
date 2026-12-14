@@ -69,23 +69,44 @@ test('dragging an item down into Tabs unpins it and keeps its tab', async ({ con
   expect(await queryTabs(worker, { url: PAGE('news') })).toHaveLength(1);
 });
 
-test('dragging a tab out of the panel opens it in a new window, without a hint on the way', async ({ context, worker, panel }) => {
-  await panel.setViewportSize({ width: 300, height: 600 });
-  await (await context.newPage()).goto(PAGE('extra'));
-  await panel.bringToFront();
-  const [before] = await queryTabs(worker, { url: PAGE('extra') });
+test.describe('dragging a tab out of the panel and off the window', () => {
+  /**
+   * Playwright's simulated drags leave out the input macOS holds back until a drag is over: the
+   * mouse release, after Escape if that was pressed. This adds it the way Chrome delivers it.
+   */
+  async function dragOff(panel: import('@playwright/test').Page, { escape }: { escape: boolean }) {
+    await panel.evaluate((escape) => {
+      addEventListener('dragend', (end) => {
+        setTimeout(() => {
+          if (escape) dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+          const release = new PointerEvent('pointerup');
+          Object.defineProperty(release, 'timeStamp', { value: end.timeStamp - 400 });
+          dispatchEvent(release);
+        });
+      }, { once: true });
+    }, escape);
+    await drag(panel, await pointIn(panel, panel.locator('.tabs .row', { hasText: 'Extra page' })), { x: 5000, y: 300 });
+  }
 
-  const from = await pointIn(panel, panel.locator('.tabs .row', { hasText: 'Extra page' }));
-  await panel.mouse.move(from.x, from.y);
-  await panel.mouse.down();
-  await panel.mouse.move(from.x, from.y + 20, { steps: 4 });
-  await expect(panel.locator('.drag-preview')).toBeVisible();
-  await panel.mouse.move(450, 300, { steps: 8 });
-  await expect(panel.locator('.drag-preview')).toHaveCount(0);
-  await expect(panel.getByText('Release to open')).toHaveCount(0);
-  await panel.mouse.up();
+  test.beforeEach(async ({ context, panel }) => {
+    await panel.setViewportSize({ width: 300, height: 600 });
+    await (await context.newPage()).goto(PAGE('extra'));
+    await panel.bringToFront();
+  });
 
-  await expect.poll(async () => (await queryTabs(worker, { url: PAGE('extra') })).map((t) => t.windowId !== before!.windowId)).toEqual([true]);
+  test('opens it in a new window', async ({ worker, panel }) => {
+    const [before] = await queryTabs(worker, { url: PAGE('extra') });
+    await dragOff(panel, { escape: false });
+    await expect.poll(async () => (await queryTabs(worker, { url: PAGE('extra') })).map((t) => t.windowId !== before!.windowId)).toEqual([true]);
+  });
+
+  test('leaves it alone when cancelled with Escape', async ({ worker, panel }) => {
+    const [before] = await queryTabs(worker, { url: PAGE('extra') });
+    await dragOff(panel, { escape: true });
+    await panel.waitForTimeout(600);
+    expect((await queryTabs(worker, { url: PAGE('extra') })).map((t) => t.windowId)).toEqual([before!.windowId]);
+    await expect(panel.locator('.dragging')).toHaveCount(0);
+  });
 });
 
 test('rename, new folder and moving into it via the right-click menu and drag', async ({ worker, panel }) => {
@@ -190,6 +211,7 @@ test.describe('split view', () => {
     const news = context.waitForEvent('page');
     await row(panel, 'News page').click();
     await news;
+    await expect(row(panel, 'News page')).toHaveClass(/active/); // the menu offers no split for the current tab
 
     await panel.locator('.favorite[title="Mail page"]').click({ button: 'right' });
     await panel.getByRole('menuitem', { name: 'Open in Split View' }).click();

@@ -51,7 +51,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .favorite.drop-after::after { right: -4px; }
 .row.drop-inside { background: var(--hover); box-shadow: inset 0 0 0 2px var(--accent); }
 .placeholder { grid-column: 1 / -1; padding: 14px; border: 1.5px dashed var(--muted); border-radius: 10px; color: var(--muted); text-align: center; }
-.drag-preview { background: var(--surface); box-shadow: var(--shadow); width: 220px; cursor: grabbing; }
+.drag-preview { background: var(--surface); width: 220px; }
+.drag-preview-holder { position: fixed; top: 0; left: -1000px; }
+/* Dragging by the icon drags the row, not the picture. */
+img { -webkit-user-drag: none; }
 
 .empty { position: relative; flex: none; border-radius: 12px; background: var(--tile); color: var(--muted); }
 .empty:hover { background: var(--hover); }

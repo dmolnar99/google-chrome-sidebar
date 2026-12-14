@@ -11,12 +11,15 @@ export type Command =
   | { type: 'closeTab'; itemId: NodeId; windowId: number }
   /** Send the item's tab back to the saved URL. */
   | { type: 'reset'; itemId: NodeId; windowId: number }
-  /** Save a tab as a new item and link it. */
-  | { type: 'saveTab'; tabId: number; container: ContainerId; index?: number }
-  /** Delete the item but keep (or open) its tab, placed at `index` among the window's tabs. */
-  | { type: 'unpin'; itemId: NodeId; windowId: number; index: number }
-  /** Move a tab to insertion point `index`, counted before the tab leaves its old spot. */
-  | { type: 'moveTab'; tabId: number; index: number }
+  /** Save a tab as a new item and link it, first moving the tab to `windowId` if it's in another window. */
+  | { type: 'saveTab'; tabId: number; container: ContainerId; index?: number; windowId?: number }
+  /**
+   * Delete the item but keep (or open) its tab, placed at `index` among the window's tabs. If the
+   * item has no tab there, its tab in `fromWindowId` (where the drag started) moves over.
+   */
+  | { type: 'unpin'; itemId: NodeId; windowId: number; index: number; fromWindowId?: number }
+  /** Move a tab to insertion point `index` in `windowId`, counted before the tab leaves its old spot. */
+  | { type: 'moveTab'; tabId: number; index: number; windowId?: number }
   /** Pin the tab if it's a plain tab; otherwise remove its Favorite or pinned item and keep the tab. */
   | { type: 'togglePin'; tabId: number }
   /** Show an item (or a plain tab) side by side with the window's current tab, using Chrome's split view. */
@@ -24,8 +27,9 @@ export type Command =
   /** Activate the Favorite at `position` (1-based). */
   | { type: 'openFavorite'; position: number; windowId: number }
   /**
-   * An item (or a plain tab) was dragged out of the panel and released at `point` on screen: move
-   * its tab to the Chrome window there, or into a new window. Replies with the new window's id.
+   * An item (or a plain tab) was dragged out of the panel and released at `point` on screen: split
+   * it with the page of the Chrome window there, or open it in a new window. Replies with the new
+   * window's id.
    */
   | { type: 'dropOut'; source: { itemId: NodeId } | { tabId: number }; windowId: number; point: ScreenPoint };
 

@@ -53,16 +53,17 @@ export function App() {
   return (
     <SidebarDnd
       state={state}
+      windowId={win.windowId}
       tabCount={allTabs.length}
       tabIndex={(tabId) => win.tabs.get(tabId)?.index}
-      onDrop={(action) => {
+      onDrop={(action, fromWindowId) => {
         switch (action.type) {
           case 'move':
             return ctx.run({ type: 'sidebar', op: action });
           case 'unpin':
-            return ctx.run({ ...action, windowId: win.windowId });
+            return ctx.run({ ...action, windowId: win.windowId, fromWindowId });
           default:
-            return ctx.run(action);
+            return ctx.run({ ...action, windowId: win.windowId });
         }
       }}
       onDropOutside={(source, point) => {
@@ -76,7 +77,7 @@ export function App() {
           .catch(report);
       }}
       onExpand={(id) => ctx.run({ type: 'sidebar', op: { type: 'update', id, patch: { collapsed: false } } })}
-      renderOverlay={(source) => <DragPreview ctx={ctx} source={source} tab={source.kind === 'tab' ? win.tabs.get(source.tabId) : undefined} />}
+      renderPreview={(source) => <DragPreview ctx={ctx} source={source} tab={source.kind === 'tab' ? win.tabs.get(source.tabId) : undefined} />}
     >
       <main onContextMenu={(e) => e.preventDefault()}>
         <div className={scrolled ? 'top scrolled' : 'top'}>
