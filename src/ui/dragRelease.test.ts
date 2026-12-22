@@ -18,36 +18,41 @@ describe('wasDropped', () => {
   afterEach(() => vi.useRealTimers());
 
   it('is a drop when the mouse was released before the drag ended', async () => {
-    const result = wasDropped(target, { releaseExpected: true });
+    const result = wasDropped(target);
     target.dispatchEvent(event('pointerup', { timeStamp: performance.now() - 456 }));
     expect(await result).toBe(true);
   });
 
   it('is cancelled by a held-back Escape, even if the mouse was also released', async () => {
-    const result = wasDropped(target, { releaseExpected: true });
+    const result = wasDropped(target);
     target.dispatchEvent(event('keydown', { key: 'Escape' }));
     target.dispatchEvent(event('pointerup', { timeStamp: performance.now() - 100 }));
     expect(await result).toBe(false);
   });
 
   it('ignores other keys', async () => {
-    const result = wasDropped(target, { releaseExpected: true });
+    const result = wasDropped(target);
     target.dispatchEvent(event('keydown', { key: 'Meta' }));
     target.dispatchEvent(event('pointerup', { timeStamp: performance.now() - 100 }));
     expect(await result).toBe(true);
   });
 
   it('is cancelled when the mouse was still down as the drag ended', async () => {
-    const result = wasDropped(target, { releaseExpected: true });
+    const result = wasDropped(target);
     target.dispatchEvent(event('pointerup', { timeStamp: performance.now() + 144 }));
     expect(await result).toBe(false);
   });
 
-  it('decides by platform when neither shows up', async () => {
-    const mac = wasDropped(target, { releaseExpected: true });
-    const other = wasDropped(target, { releaseExpected: false });
-    await vi.advanceTimersByTimeAsync(300);
-    expect(await mac).toBe(false);
-    expect(await other).toBe(true);
+  it('is a drop when no release shows up, as on macOS 27.3', async () => {
+    const result = wasDropped(target);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(await result).toBe(true);
+  });
+
+  it('is cancelled by a release that only arrives a while later, after Escape was held', async () => {
+    const result = wasDropped(target);
+    await vi.advanceTimersByTimeAsync(50);
+    target.dispatchEvent(event('pointerup', { timeStamp: performance.now() }));
+    expect(await result).toBe(false);
   });
 });
