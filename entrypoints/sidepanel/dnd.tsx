@@ -23,7 +23,6 @@ import { wasDropped } from '@/src/ui/dragRelease';
 
 /** Marks our drags. Web pages ignore the unknown type, so dropping on them does nothing by itself. */
 const DRAG_TYPE = 'application/x-sidebar-drag';
-const isMac = navigator.platform.startsWith('Mac');
 
 type Section = 'favorites' | 'pinned' | 'tabs';
 type DropData =
@@ -233,7 +232,7 @@ export function SidebarDnd(props: {
     const point = { x: e.screenX, y: e.screenY };
     const inPanel = e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight;
     const accepted = e.dataTransfer.dropEffect !== 'none';
-    const released = wasDropped(window, { releaseExpected: isMac });
+    const released = wasDropped(window);
     reset();
     setPreviewed(undefined);
     channel.current?.postMessage({ type: 'end' } satisfies ChannelMessage);

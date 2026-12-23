@@ -1,20 +1,22 @@
 /**
  * How long to wait for input events that Chrome held back during a drag. They arrive within a few
- * milliseconds of `dragend`; the margin is for a busy computer.
+ * milliseconds of `dragend`; the margin is for a busy computer. It also delays every drop outside
+ * the panel, so it stays short.
  */
-const WAIT_MS = 250;
+const WAIT_MS = 100;
 
 /**
  * Call from `dragend` when nothing accepted the drop: resolves to whether the item was really
  * dropped, rather than the drag cancelled with Escape.
  *
- * Chrome reports both the same way. But macOS holds back keyboard and mouse events until the drag
- * is over, so right after `dragend` an Escape key or the mouse release shows up. A release that
- * came after the drag had already ended, or no release at all, means Escape was pressed even if
- * Chrome never reports the key. Other systems may not deliver the release, so there only an Escape
- * key or a late release counts as cancelling.
+ * Chrome reports both the same way, and the Escape key itself mostly never reaches the page. But
+ * macOS holds back mouse events until the drag is over, so a mouse still held down when it ended
+ * shows up as a release just after `dragend`: the drag ended without the mouse being released, so
+ * Escape was pressed. A release from before the drag ended is the drop itself (macOS before 27.3
+ * delivers it). No release at all is a drop too: since macOS 27.3 the drop's release never arrives,
+ * and other systems may not deliver it. An Escape let go of at once then can't be told from a drop.
  */
-export function wasDropped(target: EventTarget, { releaseExpected }: { releaseExpected: boolean }): Promise<boolean> {
+export function wasDropped(target: EventTarget): Promise<boolean> {
   const endedAt = performance.now();
   return new Promise((resolve) => {
     const finish = (dropped: boolean) => {
@@ -27,7 +29,7 @@ export function wasDropped(target: EventTarget, { releaseExpected }: { releaseEx
       if ((e as KeyboardEvent).key === 'Escape') finish(false);
     };
     const onRelease = (e: Event) => finish(e.timeStamp <= endedAt);
-    const timer = setTimeout(() => finish(!releaseExpected), WAIT_MS);
+    const timer = setTimeout(() => finish(true), WAIT_MS);
     target.addEventListener('keydown', onKey, true);
     target.addEventListener('pointerup', onRelease, true);
   });
